@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BrushNormal — Painterly Texture Studio</title>
+    <meta name="description" content="Transform Object Space and Tangent Space normal maps and base color textures into synchronized hand-painted textures for Blender." />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="20" height="20" rx="5" fill="url(#bnGrad)" />
+            <path d="M6.5 16.5C8.5 10.5 12.5 7 17.5 6.5C16.2 11 13.5 14.8 7.5 17.2Z" fill="#181a20" fill-opacity="0.72" />
+            <path d="M7.5 15.8C10 11.2 13 8.8 16.8 7.4" stroke="#f7e2bc" stroke-width="1.6" stroke-linecap="round" />
+            <defs>
+              <linearGradient id="bnGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#6fa8ff" />
+                <stop offset="0.52" stop-color="#9e7eff" />
+                <stop offset="1" stop-color="#e8a849" />
+              </linearGradient>
+            </defs>
+          </svg>
+          <span class="brand-name">BrushNormal</span>
+        </div>
+
+        <nav class="view-tabs" aria-label="Viewport mode">
+          <button type="button" class="tab-btn is-active" data-view="normal" aria-pressed="true">Normal map</button>
+          <button type="button" class="tab-btn" data-view="color" aria-pressed="false">Base color</button>
+          <button type="button" class="tab-btn" data-view="3d" aria-pressed="false">3D preview</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-subtle" command="show-modal" commandfor="blender-dialog" id="open-blender-btn">
+            Blender setup
+          </button>
+          <button type="button" class="btn btn-primary" command="show-modal" commandfor="export-dialog" id="open-export-btn">
+            Download textures
+          </button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <aside class="inspector" aria-label="Texture controls">
+          <section class="panel-section">
+            <h2 class="section-title">Textures</h2>
+
+            <div class="dropzone" id="normal-dropzone" tabindex="0" role="button" aria-label="Upload normal map texture">
+              <canvas class="drop-thumb" id="normal-thumb" width="48" height="48"></canvas>
+              <div class="drop-copy">
+                <span class="drop-label">1. Normal map <span class="role-pill role-normal">RGB Dir</span></span>
+                <span class="drop-sub">Upload baked normal PNG here</span>
+                <span class="drop-meta" id="normal-meta">Ceramic Vase sample</span>
+              </div>
+              <input type="file" id="normal-file" accept="image/png,image/jpeg,image/webp" hidden />
+            </div>
+
+            <div class="segmented" role="group" aria-label="Normal map coordinate space">
+              <button type="button" class="seg-btn is-active" data-space="object" aria-pressed="true">Object space</button>
+              <button type="button" class="seg-btn" data-space="tangent" aria-pressed="false">Tangent space</button>
+            </div>
+
+            <div class="swap-row">
+              <button type="button" class="swap-btn" id="swap-textures-btn" title="Swap normal map and base color textures">
+                &#8645; Swap normal &amp; color
+              </button>
+            </div>
+
+            <div class="dropzone" id="color-dropzone" tabindex="0" role="button" aria-label="Upload base color texture">
+              <canvas class="drop-thumb" id="color-thumb" width="48" height="48"></canvas>
+              <div class="drop-copy">
+                <span class="drop-label">2. Base color <span class="role-pill role-color">Albedo</span></span>
+                <span class="drop-sub">Upload color texture PNG here</span>
+                <span class="drop-meta" id="color-meta">Ceramic Vase sample</span>
+              </div>
+              <button type="button" class="icon-clear" id="clear-color-btn" title="Remove base color texture" aria-label="Remove base color texture">&times;</button>
+              <input type="file" id="color-file" accept="image/png,image/jpeg,image/webp" hidden />
+            </div>
+
+            <div class="swap-warning" id="swap-warning" role="status" hidden>
+              <span id="swap-warning-text"></span>
+              <button type="button" class="link-btn" id="swap-warning-btn">Swap now</button>
+            </div>
+
+            <div class="row-compact">
+              <label for="sample-select" class="compact-label">Sample</label>
+              <select id="sample-select" class="studio-select">
+                <option value="vase">Ceramic Vase (Object)</option>
+                <option value="sphere">Painted Peach (Object)</option>
+                <option value="stone">Stone Tile (Tangent)</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h2 class="section-title">Work mode</h2>
+            <div class="segmented" role="group" aria-label="Editing mode">
+              <button type="button" class="seg-btn is-active" data-mode="auto" aria-pressed="true">Auto paint</button>
+              <button type="button" class="seg-btn" data-mode="manual" aria-pressed="false">Manual brush</button>
+            </div>
+
+            <div id="manual-panel" class="manual-panel" hidden>
+              <p class="helper-note">Drag on the texture to stamp linked normal &amp; color strokes. Hold <kbd>Alt</kbd> and click to pick a facet.</p>
+              <div class="swatch-pair">
+                <div class="swatch-item">
+                  <span class="swatch-box" id="pick-normal-swatch"></span>
+                  <span>Normal</span>
+                </div>
+                <div class="swatch-item">
+                  <span class="swatch-box" id="pick-color-swatch"></span>
+                  <span>Color</span>
+                </div>
+              </div>
+              <div class="control-row">
+                <div class="control-head">
+                  <label for="manual-radius">Paint radius</label>
+                  <output id="manual-radius-val" for="manual-radius">20 px</output>
+                </div>
+                <input type="range" id="manual-radius" min="6" max="80" value="20" />
+              </div>
+              <div class="control-row">
+                <div class="control-head">
+                  <label for="manual-opacity">Opacity</label>
+                  <output id="manual-opacity-val" for="manual-opacity">85%</output>
+                </div>
+                <input type="range" id="manual-opacity" min="15" max="100" value="85" />
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-subtle" id="undo-btn" disabled>Undo</button>
+                <button type="button" class="btn btn-subtle" id="redo-btn" disabled>Redo</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h2 class="section-title">Presets</h2>
+            <div class="preset-grid" role="group" aria-label="Painterly style presets">
+              <button type="button" class="preset-btn is-active" data-preset="oil" aria-pressed="true">Flat oil</button>
+              <button type="button" class="preset-btn" data-preset="impasto" aria-pressed="false">Impasto</button>
+              <button type="button" class="preset-btn" data-preset="gouache" aria-pressed="false">Gouache</button>
+              <button type="button" class="preset-btn" data-preset="dry" aria-pressed="false">Dry brush</button>
+              <button type="button" class="preset-btn" data-preset="subtle" aria-pressed="false">Subtle</button>
+              <button type="button" class="preset-btn" data-preset="chunky" aria-pressed="false">Chunky</button>
+            </div>
+
+            <div class="row-compact">
+              <label for="brush-type" class="compact-label">Brush</label>
+              <select id="brush-type" class="studio-select">
+                <option value="oil">Flat Oil</option>
+                <option value="impasto">Impasto Knife</option>
+                <option value="gouache">Soft Gouache</option>
+                <option value="dry">Dry Bristle</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <div class="section-head">
+              <h2 class="section-title">Brush engine</h2>
+              <button type="button" class="link-btn" id="shuffle-seed-btn">Shuffle strokes</button>
+            </div>
+
+            <div class="control-row">
+              <div class="control-head">
+                <label for="brush-size">Brush size</label>
+                <output id="brush-size-val" for="brush-size">42%</output>
+              </div>
+              <input type="range" id="brush-size" min="5" max="100" value="42" />
+            </div>
+
+            <div class="control-row">
+              <div class="control-head">
+                <label for="color-jitter">Color jitter</label>
+                <output id="color-jitter-val" for="color-jitter">28%</output>
+              </div>
+              <input type="range" id="color-jitter" min="0" max="100" value="28" />
+            </div>
+
+            <div class="control-row">
+              <div class="control-head">
+                <label for="bristle-relief">Bristle relief</label>
+                <output id="bristle-relief-val" for="bristle-relief">32%</output>
+              </div>
+              <input type="range" id="bristle-relief" min="0" max="100" value="32" />
+            </div>
+
+            <div class="control-row">
+              <div class="control-head">
+                <label for="edge-bleed">Transition bleed</label>
+                <output id="edge-bleed-val" for="edge-bleed">35%</output>
+              </div>
+              <input type="range" id="edge-bleed" min="0" max="100" value="35" />
+              <span class="control-hint">0% keeps sharp eyes &amp; color edges; 100% bleeds paint freely.</span>
+            </div>
+
+            <details class="additional-settings">
+              <summary class="additional-summary">
+                <span>Additional settings</span>
+                <span class="summary-chevron" aria-hidden="true"></span>
+              </summary>
+              <div class="additional-body">
+                <div class="control-row">
+                  <div class="control-head">
+                    <label for="facet-strength">Facet flattening</label>
+                    <output id="facet-strength-val" for="facet-strength">45%</output>
+                  </div>
+                  <input type="range" id="facet-strength" min="0" max="100" value="45" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-head">
+                    <label for="stroke-density">Stroke density</label>
+                    <output id="stroke-density-val" for="stroke-density">65%</output>
+                  </div>
+                  <input type="range" id="stroke-density" min="0" max="100" value="65" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-head">
+                    <label for="flow-strength">Follow surface flow</label>
+                    <output id="flow-strength-val" for="flow-strength">85%</output>
+                  </div>
+                  <input type="range" id="flow-strength" min="0" max="100" value="85" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-head">
+                    <label for="normal-jitter">Normal tilt jitter</label>
+                    <output id="normal-jitter-val" for="normal-jitter">18%</output>
+                  </div>
+                  <input type="range" id="normal-jitter" min="0" max="100" value="18" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-head">
+                    <label for="detail-protect">Protect edges</label>
+                    <output id="detail-protect-val" for="detail-protect">55%</output>
+                  </div>
+                  <input type="range" id="detail-protect" min="0" max="100" value="55" />
+                </div>
+
+                <div class="control-row">
+                  <div class="control-head">
+                    <label for="margin-pad">UV margin pad</label>
+                    <output id="margin-pad-val" for="margin-pad">4 px</output>
+                  </div>
+                  <input type="range" id="margin-pad" min="0" max="16" value="4" />
+                </div>
+              </div>
+            </details>
+          </section>
+        </aside>
+
+        <main class="viewport-area">
+          <!-- 2D Texture Comparison Canvas -->
+          <div class="viewport-stage" id="stage-2d">
+            <div class="viewport-toolbar">
+              <div class="segmented" role="group" aria-label="Comparison view">
+                <button type="button" class="seg-btn is-active" data-compare="split" aria-pressed="true">Split</button>
+                <button type="button" class="seg-btn" data-compare="side" aria-pressed="false">Side by side</button>
+                <button type="button" class="seg-btn" data-compare="after" aria-pressed="false">Painted only</button>
+              </div>
+
+              <div class="zoom-controls">
+                <button type="button" class="btn btn-subtle btn-sm" id="zoom-out-btn" aria-label="Zoom out">&minus;</button>
+                <span class="zoom-readout" id="zoom-readout">100%</span>
+                <button type="button" class="btn btn-subtle btn-sm" id="zoom-in-btn" aria-label="Zoom in">+</button>
+                <button type="button" class="btn btn-subtle btn-sm" id="zoom-fit-btn">Fit</button>
+              </div>
+            </div>
+
+            <div class="canvas-well" id="canvas-well">
+              <canvas id="compare-canvas"></canvas>
+              <button type="button" class="split-handle" id="split-handle" aria-label="Drag to compare original and painted texture" title="Drag to compare">
+                <span class="split-grip" aria-hidden="true"></span>
+              </button>
+              <div class="badge-overlay badge-left" id="label-before">Original</div>
+              <div class="badge-overlay badge-right" id="label-after">Painted</div>
+              <div class="processing-pill" id="processing-pill" hidden>Painting strokes...</div>
+            </div>
+          </div>
+
+          <!-- 3D Live Preview Stage -->
+          <div class="viewport-stage" id="stage-3d" hidden>
+            <div class="viewport-toolbar toolbar-3d">
+              <div class="toolbar-group">
+                <div class="segmented" role="group" aria-label="3D preview shape">
+                  <button type="button" class="seg-btn is-active" data-mesh="vase" aria-pressed="true">Vase</button>
+                  <button type="button" class="seg-btn" data-mesh="sphere" aria-pressed="false">Sphere</button>
+                  <button type="button" class="seg-btn" data-mesh="cube" aria-pressed="false">Box</button>
+                  <button type="button" class="seg-btn" data-mesh="torus" aria-pressed="false">Knot</button>
+                  <button type="button" class="seg-btn" data-mesh="custom" id="custom-mesh-btn" hidden>Custom</button>
+                </div>
+                <label class="btn btn-subtle btn-sm file-btn">
+                  Load .glb / .obj
+                  <input type="file" id="model-file" accept=".glb,.gltf,.obj" hidden />
+                </label>
+              </div>
+
+              <div class="toolbar-group">
+                <div class="segmented" role="group" aria-label="3D shading preview">
+                  <button type="button" class="seg-btn is-active" data-shade="painted" aria-pressed="true">Painted</button>
+                  <button type="button" class="seg-btn" data-shade="original" aria-pressed="false">Original</button>
+                  <button type="button" class="seg-btn" data-shade="normal" aria-pressed="false">Normal</button>
+                  <button type="button" class="seg-btn" data-shade="color" aria-pressed="false">Color</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="canvas-well canvas-well-3d" id="preview3d-container">
+              <div class="light-hud">
+                <div class="hud-control">
+                  <label for="light-azimuth">Light angle</label>
+                  <input type="range" id="light-azimuth" min="-180" max="180" value="42" />
+                </div>
+                <div class="hud-control">
+                  <label for="light-elevation">Elevation</label>
+                  <input type="range" id="light-elevation" min="-20" max="85" value="36" />
+                </div>
+                <div class="hud-control">
+                  <label for="normal-strength">Normal strength</label>
+                  <input type="range" id="normal-strength" min="0" max="200" value="100" />
+                </div>
+                <button type="button" class="btn btn-subtle btn-sm" id="reset-cam-btn">Reset view</button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <footer class="statusbar" aria-live="polite">
+        <span id="stat-res">512 × 512 px</span>
+        <span id="stat-space">Object space</span>
+        <span id="stat-strokes">0 strokes</span>
+        <span id="stat-time">0 ms</span>
+        <span class="status-right" id="stat-msg">Ready</span>
+      </footer>
+    </div>
+
+    <!-- Native Modal Dialog: Export Textures -->
+    <dialog id="export-dialog" class="studio-dialog" closedby="any" aria-labelledby="export-title">
+      <div class="dialog-header">
+        <h1 id="export-title">Download textures for Blender</h1>
+        <form method="dialog">
+          <button type="submit" class="dialog-close" aria-label="Close">&times;</button>
+        </form>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-intro">Exports lossless PNG files at your original upload resolution with every normal vector re-normalized for clean Blender lighting.</p>
+
+        <div class="export-cards">
+          <div class="export-card">
+            <canvas id="export-normal-preview" width="96" height="96"></canvas>
+            <div class="export-info">
+              <strong>painted_normal.png</strong>
+              <span id="export-normal-note">Non-Color · Object Space</span>
+            </div>
+            <button type="button" class="btn btn-primary" id="dl-normal-btn" autofocus>Download</button>
+          </div>
+
+          <div class="export-card" id="export-color-card">
+            <canvas id="export-color-preview" width="96" height="96"></canvas>
+            <div class="export-info">
+              <strong>painted_color.png</strong>
+              <span>sRGB · Base Color</span>
+            </div>
+            <button type="button" class="btn btn-primary" id="dl-color-btn">Download</button>
+          </div>
+        </div>
+
+        <div class="export-footer">
+          <label class="checkbox-row">
+            <input type="checkbox" id="export-full-res" checked />
+            <span>Process at full original resolution on download</span>
+          </label>
+          <button type="button" class="btn btn-subtle" id="dl-both-btn">Download both PNGs</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Native Modal Dialog: Blender Shader Setup -->
+    <dialog id="blender-dialog" class="studio-dialog" closedby="any" aria-labelledby="blender-title">
+      <div class="dialog-header">
+        <h1 id="blender-title">Blender shader setup</h1>
+        <form method="dialog">
+          <button type="submit" class="dialog-close" aria-label="Close">&times;</button>
+        </form>
+      </div>
+      <div class="dialog-body">
+        <ol class="setup-steps">
+          <li>Add an <strong>Image Texture</strong> node, load <code>painted_normal.png</code>, and set Color Space to <strong>Non-Color</strong>.</li>
+          <li>Connect it to a <strong>Normal Map</strong> node set to <strong id="blender-space-label">Object Space</strong>.</li>
+          <li>Connect the Normal Map output into <strong>Principled BSDF &rarr; Normal</strong>.</li>
+          <li>Load <code>painted_color.png</code> with Color Space set to <strong>sRGB</strong> and plug it into <strong>Base Color</strong>.</li>
+          <li><em>Tip for animated/rigged characters:</em> bake the painted Object Space normal map back to Tangent Space in Cycles so it bends smoothly with bones.</li>
+        </ol>
+
+        <div class="code-box">
+          <div class="code-box-head">
+            <span>Optional Blender Python snippet (selected object)</span>
+            <button type="button" class="btn btn-subtle btn-sm" id="copy-script-btn">Copy script</button>
+          </div>
+          <pre><code id="blender-script-code"></code></pre>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
